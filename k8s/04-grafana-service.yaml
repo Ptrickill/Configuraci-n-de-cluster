@@ -1,0 +1,21 @@
+# Service tipo NodePort: expone los 3 Pods del Deployment fuera del clúster.
+# El Service balancea entre todos los Pods que tengan la etiqueta app=grafana.
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana-service
+  namespace: grafana-lab
+  labels:
+    app: grafana
+spec:
+  type: NodePort
+  selector:
+    app: grafana
+  # Cada réplica tiene su propia base SQLite, así que la sesión de login vive en un solo Pod.
+  # ClientIP hace que un mismo navegador siempre llegue al mismo Pod (evita que se cierre la sesión).
+  sessionAffinity: ClientIP
+  ports:
+    - name: http
+      port: 80            # puerto del Service dentro del clúster
+      targetPort: 3000    # puerto del contenedor de Grafana
+      nodePort: 30300     # puerto fijo en el nodo de minikube (rango 30000-32767)

@@ -1,0 +1,8 @@
+# Namespace dedicado para aislar todos los recursos de la práctica
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: grafana-lab
+  labels:
+    app: grafana
+    curso: kubernetes

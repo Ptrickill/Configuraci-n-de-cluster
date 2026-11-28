@@ -1,0 +1,87 @@
+# Deployment de Grafana.
+# El Deployment NO crea los Pods directamente: crea un ReplicaSet, y el ReplicaSet
+# es quien mantiene siempre el número de Pods indicado en "replicas".
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana-deployment
+  namespace: grafana-lab
+  labels:
+    app: grafana
+spec:
+  replicas: 3                     # estado deseado: 3 Pods de Grafana
+  revisionHistoryLimit: 5         # cuántos ReplicaSets antiguos se guardan para hacer rollback
+  selector:
+    matchLabels:
+      app: grafana                # el ReplicaSet "adopta" los Pods con esta etiqueta
+  strategy:
+    type: RollingUpdate           # actualiza Pod por Pod, sin dejar el servicio caído
+    rollingUpdate:
+      maxSurge: 1                 # como máximo 1 Pod extra durante la actualización
+      maxUnavailable: 0           # nunca baja de 3 Pods disponibles
+  template:                       # plantilla con la que el ReplicaSet crea cada Pod
+    metadata:
+      labels:
+        app: grafana
+        tier: monitoring
+    spec:
+      securityContext:
+        fsGroup: 472              # grupo del usuario "grafana" dentro de la imagen
+      containers:
+        - name: grafana
+          image: grafana/grafana:11.3.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: GF_SECURITY_ADMIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: grafana-admin
+                  key: admin-user
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: grafana-admin
+                  key: admin-password
+            - name: GF_USERS_ALLOW_SIGN_UP
+              value: "false"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:         # el Pod recibe tráfico solo cuando Grafana responde
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:          # si Grafana se cuelga, Kubernetes reinicia el contenedor
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 3
+          volumeMounts:
+            - name: grafana-data
+              mountPath: /var/lib/grafana
+            - name: provisioning
+              mountPath: /etc/grafana/provisioning/datasources/datasources.yaml
+              subPath: datasources.yaml
+            - name: provisioning
+              mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml
+              subPath: dashboards.yaml
+            - name: provisioning
+              mountPath: /etc/grafana/dashboards/k8s-lab-dashboard.json
+              subPath: k8s-lab-dashboard.json
+      volumes:
+        - name: grafana-data
+          emptyDir: {}            # datos efímeros (laboratorio); en producción: PVC + BD externa
+        - name: provisioning
+          configMap:
+            name: grafana-provisioning
